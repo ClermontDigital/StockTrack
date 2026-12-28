@@ -1,3 +1,9 @@
+## 0.2.2
+
+- **No change to the integration.** The automatic tests now use Home Assistant's own test package
+  (`pytest-homeassistant`) in place of `pytest-homeassistant-custom-component`, which has been discontinued. They
+  run against the current Home Assistant (2026.12) again, and the habluetooth pin is gone.
+
 ## 0.2.1
 
 - **No change to the integration.** The automatic tests now keep habluetooth below version 10. Version 10
