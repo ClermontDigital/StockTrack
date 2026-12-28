@@ -238,6 +238,16 @@ Each resource's log is a small file in Home Assistant's `.storage` folder (`stoc
 included in your Home Assistant backups. Nothing is sent anywhere. **Export CSV** on the card downloads the
 whole log. Deleting a resource from **Devices & services** deletes its log.
 
+So the file doesn't grow for ever, entries more than about 13 months old (400 days) are kept as each day's
+totals rather than one by one: how many were taken, restocked and put back, the day's stocktake, what was in
+storage at the end of the day, and the entries' notes. It's done a month at a time. Every number stays the same,
+and so do the calendar and the day notes. What changes for those days: the day's list shows one line for each
+kind ("day total") with nothing to delete one by one, and the CSV export has one row for each kind with no time
+of day. They can still be changed (take, restock, put back, stocktake for that date); what's in storage is then
+moved from that day on, up to the next stocktake, without replaying each old entry. Export the CSV first if you
+want the times kept. The file written by 0.2.3 and later (storage version 2) can't be read by 0.2.2 or earlier,
+which refuse to load it rather than damage it.
+
 Anyone signed in to your Home Assistant can view. Logging needs the same permission as pressing the
 resource's buttons, so a read-only user can look but not change anything.
 
@@ -250,7 +260,7 @@ config entry id; dates are `YYYY-MM-DD`.
 |---|---|---|
 | `stock_track/resources` | | Each resource's `entry_id`, `name`, `unit`, `icon` and `low_level` |
 | `stock_track/overview` | `entry_id`, `date` (optional), `days` (optional, 35) | The resource, today's date, the chosen day with what was logged on it, the statistics, `paused_since` (the day a pause that's still going started, or null) and a day-by-day series |
-| `stock_track/events` | `entry_id`, `start`, `end` (both optional) | Everything logged in the range, and the day notes |
+| `stock_track/events` | `entry_id`, `start`, `end` (both optional) | Everything logged in the range (days kept as totals: one entry for each kind), and the day notes |
 | `stock_track/change` | `entry_id`, `kind` (`take` or `add`), `delta` (optional, 1), `date` (optional), `note` (optional) | A positive `delta` logs that many; a negative one undoes that many of the day's latest. Returns what changed. |
 | `stock_track/put_back` | `entry_id`, `date` (optional) | One back into storage. `undone` says whether a take was undone. |
 | `stock_track/stocktake` | `entry_id`, `count`, `date` (optional), `note` (optional) | What's in storage afterwards |

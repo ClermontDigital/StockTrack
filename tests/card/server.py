@@ -7,7 +7,7 @@ the package (it's installed by requirements_test.txt). Used by drive.cjs; also h
 
     python tests/card/server.py        # then open http://127.0.0.1:8798/
 
-Test hooks: /reset?data=demo|fresh|empty|none, /config?low=N&unit=U, /fail?n=N (the next N writes fail),
+Test hooks: /reset?data=demo|folded|fresh|empty|none (folded: demo with all but the last 10 days kept as daily totals), /config?low=N&unit=U, /fail?n=N (the next N writes fail),
 /readonly?on=1 (a user who can look but not change), /pause?back=N and /resume (a pause still going), /unload?on=1 (Home Assistant up but Stock Track not loaded,
 as during a restart), /remove?entry=demo (a resource deleted), /store?entry=demo, /log, and POST /ws?quiet for a write
 from "another device" that isn't logged or failed. CARD=path serves another copy of the card (the mutation checks).
@@ -166,8 +166,11 @@ def reset(data: str = "demo") -> None:
     entries, stores = {}, {}
     if data != "none":
         entries["demo"] = entry("demo", "Toilet paper", "rolls", "mdi:paper-roll", 6)
-        stores["demo"] = new_store(*{"demo": household, "fresh": fresh}.get(data, lambda _t: ([], {}))(today))
-        if data == "demo":
+        stores["demo"] = new_store(*{"demo": household, "folded": household, "fresh": fresh}.get(data, lambda _t: ([], {}))(today))
+        if data == "folded":    # as a long log is kept: everything but the last 10 days as daily totals
+            cut = datetime.combine(today - timedelta(days=10), time(), dt_util.DEFAULT_TIME_ZONE).astimezone(timezone.utc)
+            stores["demo"].folded, stores["demo"].events = engine.fold(stores["demo"].events, cut.isoformat(timespec="seconds"))
+        if data in ("demo", "folded"):
             entries["tins"] = entry("tins", "Tinned food", "tins", "mdi:food-variant", 4)
             stores["tins"] = new_store(*pantry(today))
     STATE.update(entries=entries, log=[], fail=0, readonly=False, id=0, unloaded=False)
@@ -246,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(STATE["log"])
         elif url.path == "/store":
             store = HASS.data[DOMAIN][q.get("entry", "demo")]["store"]
-            self._json({"events": store.events, "notes": store.notes, "in_storage": engine.replay(store.events)[0]})
+            self._json({"events": store.events, "notes": store.notes, "in_storage": store.in_storage})
         elif url.path == "/reset":
             reset(q.get("data", "demo"))
             self._json({})

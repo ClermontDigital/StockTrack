@@ -899,7 +899,8 @@ class StockTrackCard extends HTMLElement {
     const del = e.id
       ? `<button class="del${armed ? " armed" : ""}" data-act="del" data-id="${stEsc(e.id)}" aria-label="${armed ? "Tap again to delete" : "Delete"}: ${said}" title="${armed ? "Tap again to delete" : "Delete"}">${armed ? "Delete?" : `<ha-icon icon="mdi:delete-outline"></ha-icon>`}</button>`
       : `<span class="del"></span>`;
-    return `<li class="entry${e.id ? "" : " pending"}"><i class="tag k-${stEsc(kind)}">${mark}${stNum(e.n)}</i><span class="what">${label}${e.note ? `<small>${stEsc(e.note)}</small>` : ""}</span><span class="time">${time}</span>${del}</li>`;
+    // A day from long ago is kept as its totals, one line for each kind: nothing is on its way, and there's no time to show.
+    return `<li class="entry${e.id || e.folded ? "" : " pending"}"><i class="tag k-${stEsc(kind)}">${mark}${stNum(e.n)}</i><span class="what">${label}${e.note ? `<small>${stEsc(e.note)}</small>` : ""}</span><span class="time">${e.folded ? "day total" : time}</span>${del}</li>`;
   }
 
   static get styles() {

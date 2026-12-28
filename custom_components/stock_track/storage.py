@@ -1,4 +1,9 @@
-"""Per-resource storage: the event log and day notes, kept in Home Assistant's .storage."""
+"""Per-resource storage: the event log and day notes, kept in Home Assistant's .storage.
+
+The file holds `events` (see engine.py), `notes`, `paused` and, from storage version 2, `folded`: the daily
+totals of events more than KEEP_DAYS old, which are no longer kept one by one. A version 1 file has every
+event and no `folded`; it loads as it is and is folded then.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -10,10 +15,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, KIND_ADD, KIND_COUNT, KIND_TAKE, MAX_NOTE, MAX_UNITS
+from . import engine
+from .const import DOMAIN, FOLD_EVERY, KEEP_DAYS, KIND_ADD, KIND_COUNT, KIND_TAKE, MAX_NOTE, MAX_UNITS
 from .engine import ordered, paused_days
 
-STORAGE_VERSION = 1
+STORAGE_VERSION = 2
 EARLIEST = date(2000, 1, 1)
 
 
@@ -60,11 +66,24 @@ def _key(event: dict[str, Any]) -> tuple:
     return (event["ts"], event.get("seq", 0), event.get("id", ""))
 
 
+def _start_of_day(day: date) -> str:
+    """The moment a local day starts, as events are stamped."""
+    return datetime.combine(day, time(), dt_util.DEFAULT_TIME_ZONE).astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+class _Store(Store):
+    async def _async_migrate_func(self, old_major_version: int, old_minor_version: int, old_data: dict) -> dict:
+        return old_data     # version 1 is version 2 with nothing folded yet
+
+
 class StockStore:
     """Read-change-write is serialised, so two people taking a roll at once can't lose one."""
 
+    folded: dict[str, Any] | None = None    # events from long ago, as daily totals (see engine.fold)
+    _stats: tuple[tuple, engine.Stats] | None = None
+
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
-        self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}")
+        self._store = _Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}")
         self._lock = asyncio.Lock()
         self.events: list[dict[str, Any]] = []
         self.notes: dict[str, str] = {}
@@ -75,9 +94,55 @@ class StockStore:
         self.events = ordered(data.get("events") or [])
         self.notes = data.get("notes") or {}
         self.paused = data.get("paused") or []
+        self.folded = data.get("folded") or None
+        self._stats = None
+        if self._fold():
+            await self._save()
 
     async def _save(self) -> None:
-        await self._store.async_save({"events": self.events, "notes": self.notes, "paused": self.paused})
+        self._stats = None      # before anything else: whatever is asked for from here on is worked out afresh
+        self._fold()
+        data = {"events": self.events, "notes": self.notes, "paused": self.paused}
+        if self.folded:
+            data["folded"] = self.folded
+        await self._store.async_save(data)
+
+    def _fold(self) -> bool:
+        """Fold the events more than KEEP_DAYS old into daily totals, once the oldest is FOLD_EVERY days past
+        that, so it's done a month's worth at a time and not on every press. True when something was folded."""
+        today = dt_util.now().date()
+        if not self.events or self.events[0]["ts"] >= _start_of_day(today - timedelta(days=KEEP_DAYS + FOLD_EVERY)):
+            return False
+        self.folded, self.events = engine.fold(self.events, _start_of_day(today - timedelta(days=KEEP_DAYS)), self.folded)
+        self._stats = None
+        return True
+
+    def _is_folded(self, ts: str) -> bool:
+        """Whether something at `ts` belongs among what's already folded, not in the event list."""
+        return self.folded is not None and ts < self.folded["until"]
+
+    def stats(self, today: date, low_level: int = 0) -> engine.Stats:
+        """The numbers for `today`, worked out once per change (and per day, and per running-low level) however
+        many sensors and cards ask."""
+        key = (today, low_level)
+        if self._stats is None or self._stats[0] != key:
+            self._stats = (key, engine.stats(self.events, today, low_level, self.paused_days(today), self.folded))
+        return self._stats[1]
+
+    @property
+    def in_storage(self) -> int | None:
+        return engine.replay(self.events, self.folded)[0]
+
+    def day_record(self, day: date) -> dict[str, Any]:
+        return engine.day_record(self.events, self.notes, day, self.folded)
+
+    def series(self, today: date, count: int) -> list[dict[str, Any]]:
+        return engine.series(self.events, self.notes, today, count, self.folded)
+
+    def export(self, start: str = "", end: str = "9999-12-31") -> list[dict[str, Any]]:
+        """Everything logged in a range of days, oldest first; folded days as one entry per kind."""
+        return [*engine.folded_events(self.folded, start=start, end=end),
+                *(e for e in self.events if start <= e["date"] <= end)]
 
     @property
     def pausing(self) -> bool:
@@ -111,7 +176,7 @@ class StockStore:
 
     def _new(self, kind: str, n: int, day: date, today: date, note: str, user_id: str | None,
              put_back: bool = False) -> dict[str, Any]:
-        seq = max((e.get("seq", 0) for e in self.events), default=0) + 1
+        seq = max((e.get("seq", 0) for e in self.events), default=self.folded["seq"] if self.folded else 0) + 1
         event = {"id": uuid4().hex[:12], "seq": seq, "ts": timestamp(day, today, kind), "date": day.isoformat(),
                  "kind": kind, "n": n}
         if put_back:
@@ -136,7 +201,11 @@ class StockStore:
         note = _clean_note(note)
         async with self._lock:
             if delta > 0:
-                self.events = ordered([*self.events, self._new(kind, delta, day, today, note, user_id)])
+                event = self._new(kind, delta, day, today, note, user_id)
+                if self._is_folded(event["ts"]):
+                    engine.fold_change(self.folded, kind, event["date"], event["ts"], delta, note)
+                else:
+                    self.events = ordered([*self.events, event])
                 await self._save()
                 return delta
             if delta == 0:
@@ -153,6 +222,8 @@ class StockStore:
                 else:
                     event["n"] -= left
                     left = 0
+            if left and self.folded:
+                left -= engine.fold_undo(self.folded, kind, day.isoformat(), timestamp(day, today, kind), left)
             undone = -delta - left
             if undone:
                 await self._save()
@@ -168,6 +239,10 @@ class StockStore:
             key = day.isoformat()
             take = next((e for e in reversed(self.events) if e["kind"] == KIND_TAKE and e["date"] == key), None)
             back = self._new(KIND_ADD, 1, day, today, "", user_id, put_back=True)
+            if take is None and self._is_folded(back["ts"]):
+                undone = engine.fold_put_back(self.folded, key, back["ts"])
+                await self._save()
+                return undone
             if take is not None:
                 counted_since = any(e["kind"] == KIND_COUNT and _key(take) < _key(e) < _key(back) for e in self.events)
                 if take["n"] > 1:
@@ -186,7 +261,11 @@ class StockStore:
         """There are exactly `count` in storage."""
         count, note = _check_amount(count), _clean_note(note)
         async with self._lock:
-            self.events = ordered([*self.events, self._new(KIND_COUNT, count, day, today, note, user_id)])
+            event = self._new(KIND_COUNT, count, day, today, note, user_id)
+            if self._is_folded(event["ts"]):
+                engine.fold_count(self.folded, event["date"], event["ts"], count, note)
+            else:
+                self.events = ordered([*self.events, event])
             await self._save()
 
     async def async_set_note(self, day: date, note: str) -> str:

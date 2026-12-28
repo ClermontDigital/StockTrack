@@ -19,7 +19,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
-from . import engine
 from .const import (
     CONF_ICON, CONF_LOW, CONF_UNIT, DEFAULT_ICON, DEFAULT_UNIT, DOMAIN, KIND_ADD, KIND_TAKE, MAX_NOTE, MAX_UNITS,
     SIGNAL_UPDATED,
@@ -95,10 +94,10 @@ def overview(entry: ConfigEntry, store: StockStore, today: date, chart_days: int
     return {
         "resource": describe(entry),
         "today": today.isoformat(),
-        "day": engine.day_record(store.events, store.notes, day or today),
-        "stats": engine.stats(store.events, today, s["low_level"], store.paused_days(today)).as_dict(),
+        "day": store.day_record(day or today),
+        "stats": store.stats(today, s["low_level"]).as_dict(),
         "paused_since": store.paused_since,
-        "series": engine.series(store.events, store.notes, today, chart_days),
+        "series": store.series(today, chart_days),
     }
 
 
@@ -133,14 +132,15 @@ def ws_overview(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 })
 @callback
 def ws_events(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Everything logged in a range (all of it when no range is given), plus day notes, for the CSV export."""
+    """Everything logged in a range (all of it when no range is given), plus day notes, for the CSV export.
+    Days old enough to be kept as daily totals come as one entry for each kind, with no time."""
     if not (found := _resolve(hass, connection, msg)):
         return
     _, store = found
     start, end = msg.get("start", ""), msg.get("end", "9999-12-31")
     connection.send_result(msg["id"], {
         "events": [{k: e[k] for k in ("date", "ts", "kind", "n", "note", "put_back", "backdated") if k in e}
-                   for e in engine.ordered(store.events) if start <= e["date"] <= end],
+                   for e in store.export(start, end)],
         "notes": {d: n for d, n in sorted(store.notes.items()) if start <= d <= end},
     })
 
@@ -189,7 +189,7 @@ async def ws_stocktake(hass: HomeAssistant, connection: websocket_api.ActiveConn
         connection.send_error(msg["id"], "invalid", str(err))
         return
     changed(hass, entry.entry_id)
-    connection.send_result(msg["id"], {"in_storage": engine.replay(store.events)[0]})
+    connection.send_result(msg["id"], {"in_storage": store.in_storage})
 
 
 @websocket_api.websocket_command({

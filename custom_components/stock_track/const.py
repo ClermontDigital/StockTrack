@@ -16,6 +16,8 @@ MAX_UNITS = 100_000             # in one go, and in storage
 MAX_NOTE = 200
 RATE_WINDOW = 30                # usage rates look back this many days ...
 MIN_RATE_DAYS = 7               # ... once there's at least a week of tracking
+KEEP_DAYS = 400                 # events are kept one by one this long (the card's charts go back 366 days) ...
+FOLD_EVERY = 30                 # ... then folded into daily totals, a month's worth at a time
 
 KIND_TAKE = "take"              # out of storage, into use: what the usage rates count
 KIND_ADD = "add"                # into storage: a restock

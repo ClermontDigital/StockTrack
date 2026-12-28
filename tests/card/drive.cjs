@@ -539,6 +539,20 @@ async function main() {
     });
     check("without colour mixing (older iOS) every tint has a plain colour, and used days keep a fill with readable text", plain.mixFree && plain.undefinedTints.length === 0 && plain.jarFill && plain.lid && plain.shelf && plain.shelves && plain.jarText >= 4.5, JSON.stringify(plain));
 
+    // ---- days from long ago, kept as daily totals -------------------------------------------------------
+    const seen = () => p.evaluate(() => { const r = window.R("card"); const t = (s) => r.querySelector(s)?.textContent.trim().replace(/\s+/g, " "); return JSON.stringify({ n: t(".n"), rates: t(".rates"), sum: t(".sum p"), shelves: [...r.querySelectorAll("button.slot")].map((b) => b.getAttribute("aria-label") + b.textContent.trim()) }); });
+    await open("theme=dark&view=calendar&weeks=12", 520, 1700);
+    const wholeLog = await seen();
+    await open("theme=dark&view=calendar&weeks=12", 520, 1700, "folded");
+    const foldedStore = await (await fetch(`${BASE}/store`)).json();
+    check("a log with its older days folded shows the same numbers and the same calendar", (await seen()) === wholeLog && foldedStore.events.every((e) => e.date >= shift(today, -10)), `${foldedStore.events.length} events kept`);
+    await click(`[data-date="${shift(today, -12)}"]`, "card", 600);
+    const oldDay = await p.evaluate(() => [...window.R("card").querySelectorAll(".entry")].map((li) => `${li.textContent.trim().replace(/\s+/g, " ")}|${li.querySelector("button.del") ? "del" : ""}|${li.classList.contains("pending") ? "pending" : ""}`));
+    check("a folded day lists its totals with their notes, and nothing to delete one by one", oldDay.join(" / ") === "+24RestockedBulk pack on specialday total|| / −1Takenday total||", oldDay.join(" / "));
+    await click('[data-act="day-back"]', "card", 600);
+    const afterBack = await (await fetch(`${BASE}/store`)).json();
+    check("...and Put one back still undoes a take on it", (await text(".counter.big .n")) === "0" && afterBack.in_storage === foldedStore.in_storage + 1 && !(await errText()), `${await text(".counter.big .n")} / ${afterBack.in_storage} / ${await errText()}`);
+
     // ---- a pause shows, so it isn't left on by mistake ----------------------------------------------------
     const dayBack = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()]}`; };
     const refresh = async () => { await p.evaluate(() => window.notify()); await sleep(350); };
