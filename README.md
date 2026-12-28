@@ -114,6 +114,7 @@ Each resource is a device with these entities. `toilet_paper` below is the resou
 | `number.toilet_paper_stocktake` | What's in storage, as a number you can set. Setting it records a stocktake. |
 | `button.toilet_paper_take_one` | Takes one out of storage |
 | `button.toilet_paper_put_one_back` | One back into storage: undoes one of today's takes, or with none to undo, records one put back |
+| `switch.toilet_paper_paused` | On while the usage rates are paused. Turn it on to pause this resource from today, off to resume. Its `since` attribute is the day the pause started. |
 
 **In storage** is unknown until the first stocktake or restock, and the three rate sensors stay unknown until a
 week has been tracked.
@@ -174,6 +175,12 @@ an optional `entry_id` (every resource if left out).
 ```yaml
 action: stock_track.pause
 ```
+
+A pause runs until you resume, and every day since is left out, so one that's forgotten quietly hides your
+latest days from the rates. Two things show it: each resource's **Paused** switch
+(`switch.toilet_paper_paused`) is on, and the card says **Paused since** and the day it started. Turning the
+switch off resumes, the same as `stock_track.resume` for that resource; turning it on pauses that resource
+from today.
 
 ## Automation ideas
 
@@ -242,7 +249,7 @@ config entry id; dates are `YYYY-MM-DD`.
 | Command | Fields | Returns |
 |---|---|---|
 | `stock_track/resources` | | Each resource's `entry_id`, `name`, `unit`, `icon` and `low_level` |
-| `stock_track/overview` | `entry_id`, `date` (optional), `days` (optional, 35) | The resource, today's date, the chosen day with what was logged on it, the statistics, and a day-by-day series |
+| `stock_track/overview` | `entry_id`, `date` (optional), `days` (optional, 35) | The resource, today's date, the chosen day with what was logged on it, the statistics, `paused_since` (the day a pause that's still going started, or null) and a day-by-day series |
 | `stock_track/events` | `entry_id`, `start`, `end` (both optional) | Everything logged in the range, and the day notes |
 | `stock_track/change` | `entry_id`, `kind` (`take` or `add`), `delta` (optional, 1), `date` (optional), `note` (optional) | A positive `delta` logs that many; a negative one undoes that many of the day's latest. Returns what changed. |
 | `stock_track/put_back` | `entry_id`, `date` (optional) | One back into storage. `undone` says whether a take was undone. |

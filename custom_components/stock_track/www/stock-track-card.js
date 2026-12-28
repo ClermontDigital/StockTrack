@@ -727,7 +727,10 @@ class StockTrackCard extends HTMLElement {
       : `<div class="head"><div class="title"><ha-icon icon="${stEsc(resource.icon || ST_ICON)}"></ha-icon><span>${stEsc(this._config.title || resource.name)}</span></div></div>`;
     const problem = this._error || this._loadError;
     const error = problem ? `<div class="err" role="alert">${stEsc(problem)}</div>` : "";
-    if (this._config.view === "compact") return `<div class="st compact">${name}${this._strip(v)}${error}</div>`;
+    // Only while a pause is still going, so it isn't left on by mistake: the rates skip every day since.
+    const since = v.paused_since;
+    const paused = since ? `<div class="chips"><span class="paused">Paused ${since > v.today ? "from" : "since"} ${stShort(since)}</span></div>` : "";
+    if (this._config.view === "compact") return `<div class="st compact">${name}${this._strip(v)}${paused}${error}</div>`;
     // A day's editor stays up, dimmed, while the next or previous day loads, rather than flashing the shelves.
     const ready = this._selected && v.day.date === this._selected;
     if (ready || (this._selected && this._dayShown)) {
@@ -735,7 +738,7 @@ class StockTrackCard extends HTMLElement {
       return `<div class="st cal${ready ? "" : " loading"}">${name}${error}${this._editor(v)}</div>`;
     }
     this._dayShown = false;
-    return `<div class="st cal">${name}${this._popup ? "" : this._strip(v)}${error}${this._shelves(v)}${this._summary(v)}</div>`;
+    return `<div class="st cal">${name}${this._popup ? "" : this._strip(v) + paused}${error}${this._shelves(v)}${this._summary(v)}</div>`;
   }
 
   _strip(v) {
@@ -970,6 +973,9 @@ class StockTrackCard extends HTMLElement {
     .cal-open { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 12px; border: 0; color: var(--secondary-text-color);
       background: var(--st-fill); --mdc-icon-size: 22px; }
     .cal-open:hover { color: var(--primary-text-color); background: var(--st-accent-soft); }
+    .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; }
+    .chips span { background: var(--st-fill); border-radius: 999px; padding: 4px 11px; font-size: 0.8rem; color: var(--secondary-text-color); }
+    .compact .chips span { padding: 2px 9px; font-size: 0.75rem; }
 
     dialog.cal { padding: 0; width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; box-sizing: border-box;
       color: var(--primary-text-color); background: var(--card-background-color, #1c1c1c); border: 1px solid var(--divider-color); border-radius: 16px; }

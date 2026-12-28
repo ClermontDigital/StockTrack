@@ -8,7 +8,7 @@ the package (it's installed by requirements_test.txt). Used by drive.cjs; also h
     python tests/card/server.py        # then open http://127.0.0.1:8798/
 
 Test hooks: /reset?data=demo|fresh|empty|none, /config?low=N&unit=U, /fail?n=N (the next N writes fail),
-/readonly?on=1 (a user who can look but not change), /unload?on=1 (Home Assistant up but Stock Track not loaded,
+/readonly?on=1 (a user who can look but not change), /pause?back=N and /resume (a pause still going), /unload?on=1 (Home Assistant up but Stock Track not loaded,
 as during a restart), /remove?entry=demo (a resource deleted), /store?entry=demo, /log, and POST /ws?quiet for a write
 from "another device" that isn't logged or failed. CARD=path serves another copy of the card (the mutation checks).
 """
@@ -141,7 +141,7 @@ class Memory:
 
 def new_store(events: list[dict], notes: dict[str, str]) -> StockStore:
     store = StockStore.__new__(StockStore)      # the real class, without Home Assistant's file store behind it
-    store._store, store._lock, store.events, store.notes = Memory(), asyncio.Lock(), events, notes
+    store._store, store._lock, store.events, store.notes, store.paused = Memory(), asyncio.Lock(), events, notes, []
     return store
 
 
@@ -249,6 +249,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"events": store.events, "notes": store.notes, "in_storage": engine.replay(store.events)[0]})
         elif url.path == "/reset":
             reset(q.get("data", "demo"))
+            self._json({})
+        elif url.path == "/pause":      # a pause started `back` days ago and still going; back=-1 starts tomorrow
+            store = HASS.data[DOMAIN][q.get("entry", "demo")]["store"]
+            LOOP.run_until_complete(store.async_pause(dt_util.now().date() - timedelta(days=int(q.get("back", 3)))))
+            self._json({})
+        elif url.path == "/resume":
+            LOOP.run_until_complete(HASS.data[DOMAIN][q.get("entry", "demo")]["store"].async_resume(dt_util.now().date()))
             self._json({})
         elif url.path == "/fail":
             STATE["fail"] = int(q.get("n", 1))

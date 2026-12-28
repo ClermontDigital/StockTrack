@@ -156,3 +156,45 @@ async def test_pause_and_resume(hass, entry):
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert hass.data[DOMAIN][entry.entry_id]["store"].paused == store.paused    # kept over a restart
+
+
+async def test_paused_switch_shows_and_ends_a_pause(hass, hass_ws_client, entry):
+    today = dt_util.now().date()
+    store = hass.data[DOMAIN][entry.entry_id]["store"]
+    other = MockConfigEntry(domain=DOMAIN, title="Tinned food", data={"name": "Tinned food", "unit": "tins"})
+    other.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(other.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+
+    async def paused_since():
+        return (await _ws(client, type=f"{DOMAIN}/overview", entry_id=entry.entry_id))["result"]["paused_since"]
+
+    def switch(name="toilet_paper"):
+        return hass.states.get(f"switch.{name}_paused")
+
+    assert switch().state == "off" and switch().attributes["since"] is None
+    assert await paused_since() is None
+
+    # the pause action shows on the switch, with the day it started
+    week_ago = (today - timedelta(days=7)).isoformat()
+    await hass.services.async_call(DOMAIN, "pause", {"entry_id": entry.entry_id, "date": week_ago}, blocking=True)
+    await hass.async_block_till_done()
+    assert switch().state == "on" and switch().attributes["since"] == week_ago
+    assert await paused_since() == week_ago
+    assert switch("tinned_food").state == "off"
+
+    # off resumes: today is the last paused day, as with the resume action
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.toilet_paper_paused"}, blocking=True)
+    await hass.async_block_till_done()
+    assert switch().state == "off"
+    assert store.paused == [{"start": week_ago, "end": today.isoformat()}]
+    assert await paused_since() is None
+
+    # on pauses this resource only, from today; on again changes nothing
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.toilet_paper_paused"}, blocking=True)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.toilet_paper_paused"}, blocking=True)
+    await hass.async_block_till_done()
+    assert switch().state == "on" and switch().attributes["since"] == today.isoformat()
+    assert store.paused[1:] == [{"start": today.isoformat(), "end": None}]
+    assert not hass.data[DOMAIN][other.entry_id]["store"].pausing

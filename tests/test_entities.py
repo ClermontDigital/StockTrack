@@ -26,7 +26,7 @@ async def test_entities_and_units(hass, entry):
         "sensor.toilet_paper_in_storage", "sensor.toilet_paper_last_restock", "sensor.toilet_paper_last_taken",
         "sensor.toilet_paper_supply_left", "sensor.toilet_paper_used_last_7_days",
         "sensor.toilet_paper_used_this_month", "sensor.toilet_paper_used_today", "sensor.toilet_paper_used_total",
-        "sensor.toilet_paper_weekly_use"])
+        "sensor.toilet_paper_weekly_use", "switch.toilet_paper_paused"])
     s = hass.states.get("sensor.toilet_paper_in_storage")
     assert s.state == "unknown" and s.attributes["unit_of_measurement"] == "rolls"
     assert s.attributes["icon"] == "mdi:paper-roll"

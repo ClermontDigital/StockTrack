@@ -539,6 +539,25 @@ async function main() {
     });
     check("without colour mixing (older iOS) every tint has a plain colour, and used days keep a fill with readable text", plain.mixFree && plain.undefinedTints.length === 0 && plain.jarFill && plain.lid && plain.shelf && plain.shelves && plain.jarText >= 4.5, JSON.stringify(plain));
 
+    // ---- a pause shows, so it isn't left on by mistake ----------------------------------------------------
+    const dayBack = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()]}`; };
+    const refresh = async () => { await p.evaluate(() => window.notify()); await sleep(350); };
+    for (const [view, qs] of [["compact", "theme=dark&w=380"], ["calendar", "theme=dark&view=calendar"]]) {
+      await open(qs);
+      const before = await has(".paused");
+      await fetch(`${BASE}/pause?back=3`); await refresh();
+      const shown = await text(".paused");
+      const fits = await p.evaluate(() => { const c = window.R("card").querySelector(".st"); return c.scrollWidth <= c.clientWidth + 1; });
+      await fetch(`${BASE}/resume`); await refresh();
+      check(`${view}: "Paused since" shows only while paused`, !before && shown === `Paused since ${dayBack(3)}` && fits && !(await has(".paused")), `${before} / ${shown} / ${fits}`);
+    }
+    await open("theme=dark&w=380");
+    await fetch(`${BASE}/pause?back=-1`); await refresh();
+    check("a pause that starts tomorrow says from, not since", (await text(".paused")) === `Paused from ${dayBack(-1)}`, await text(".paused"));
+    await open("theme=dark&w=380");
+    await fetch(`${BASE}/pause?entry=tins&back=2`); await refresh();
+    check("another resource's pause doesn't show here", !(await has(".paused")));
+
     check("no script errors", errors.length === 0, errors.join(" | "));
   } finally {
     if (browser) await browser.close();

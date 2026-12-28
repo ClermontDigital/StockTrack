@@ -90,6 +90,11 @@
       "put_back": {
         "name": "Put one back"
       }
+    },
+    "switch": {
+      "paused": {
+        "name": "Paused"
+      }
     }
   },
   "services": {

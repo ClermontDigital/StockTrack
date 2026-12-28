@@ -97,6 +97,7 @@ def overview(entry: ConfigEntry, store: StockStore, today: date, chart_days: int
         "today": today.isoformat(),
         "day": engine.day_record(store.events, store.notes, day or today),
         "stats": engine.stats(store.events, today, s["low_level"], store.paused_days(today)).as_dict(),
+        "paused_since": store.paused_since,
         "series": engine.series(store.events, store.notes, today, chart_days),
     }
 
