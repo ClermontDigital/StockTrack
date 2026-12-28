@@ -1,3 +1,21 @@
+## 0.2.3
+
+- **A pause now shows.** Each resource has a **Paused** switch (`switch.toilet_paper_paused`): on while the
+  usage rates are paused, with the day the pause started as its `since` attribute. Turn it on to pause that
+  resource from today, off to resume, the same as `stock_track.pause` and `stock_track.resume`. The card says
+  **Paused since** and the date under the counter, only while a pause is still going. Before this nothing
+  showed a pause, and one that was never resumed quietly left every later day out of the rates.
+- **The numbers are worked out once per change.** Every sensor used to work the whole log out for itself,
+  15 or so times on each press, sorting it several times each time. Now it's done once, and again only when
+  something is logged, at midnight, or when the running-low level changes.
+- **The log no longer grows for ever.** Entries more than about 13 months old (400 days) are kept as each
+  day's totals rather than one by one, a month at a time. Every number, the calendar, day notes and the entries'
+  notes stay the same. Those days list one line for each kind, with nothing to delete one by one, and export
+  as one row for each kind with no time of day; they can still be changed by date. Your existing log is
+  converted the first time it loads, only if it has entries that old. The file is now storage version 2:
+  0.2.2 and earlier refuse to load it, so going back needs a backup from before the update.
+- The card's own checks run again: their stand-in store was missing the pause list.
+
 ## 0.2.2
 
 - **No change to the integration.** The automatic tests now use Home Assistant's own test package
